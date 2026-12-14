@@ -150,7 +150,8 @@ static void iqs5xx_work_handler(struct k_work *work) {
         data->buttons_pressed |= BIT(button_code - INPUT_BTN_0);
         k_work_schedule(&data->button_release_work, K_MSEC(100));
     } else if (scroll) {
-        int16_t scroll_div = 32;
+        // Scale with the resolution so scroll speed does not change with it.
+        int16_t scroll_div = 32 * config->resolution_multiplier;
 
         if (rel_x != 0) {
             if (!config->natural_scroll_x) {
@@ -243,6 +244,61 @@ static int iqs5xx_setup_power_modes(const struct device *dev) {
     return 0;
 }
 
+static int iqs5xx_read_reg16(const struct device *dev, uint16_t reg, uint16_t *val) {
+    uint8_t buf[2];
+    int ret = iqs5xx_read_burst(dev, reg, buf, sizeof(buf));
+
+    if (ret == 0) {
+        *val = (buf[0] << 8) | buf[1];
+    }
+    return ret;
+}
+
+// Multiplies the output resolution of both axes. Motion is reported in
+// resolution units, so a finger moving the same distance produces
+// proportionally more, finer counts; scale them back down with a
+// zmk,input-processor-scaler and its remainder keeps the extra precision.
+static int iqs5xx_setup_resolution(const struct device *dev) {
+    const struct iqs5xx_config *config = dev->config;
+    struct iqs5xx_data *data = dev->data;
+    int ret;
+
+    if (config->resolution_multiplier <= 1) {
+        return 0;
+    }
+
+    if (data->base_x_resolution == 0 || data->base_y_resolution == 0) {
+        ret = iqs5xx_read_reg16(dev, IQS5XX_X_RESOLUTION, &data->base_x_resolution);
+        if (ret == 0) {
+            ret = iqs5xx_read_reg16(dev, IQS5XX_Y_RESOLUTION, &data->base_y_resolution);
+        }
+        if (ret < 0) {
+            LOG_ERR("Failed to read resolution: %d", ret);
+            data->base_x_resolution = 0;
+            data->base_y_resolution = 0;
+            return ret;
+        }
+        LOG_INF("Base resolution %u x %u", data->base_x_resolution, data->base_y_resolution);
+    }
+
+    uint32_t x = (uint32_t)data->base_x_resolution * config->resolution_multiplier;
+    uint32_t y = (uint32_t)data->base_y_resolution * config->resolution_multiplier;
+    x = MIN(x, UINT16_MAX);
+    y = MIN(y, UINT16_MAX);
+
+    ret = iqs5xx_write_reg16(dev, IQS5XX_X_RESOLUTION, x);
+    if (ret == 0) {
+        ret = iqs5xx_write_reg16(dev, IQS5XX_Y_RESOLUTION, y);
+    }
+    if (ret < 0) {
+        LOG_ERR("Failed to set resolution: %d", ret);
+        return ret;
+    }
+
+    LOG_INF("Resolution set to %u x %u", (unsigned int)x, (unsigned int)y);
+    return 0;
+}
+
 static int iqs5xx_setup_device(const struct device *dev) {
     const struct iqs5xx_config *config = dev->config;
     int ret;
@@ -275,6 +331,11 @@ static int iqs5xx_setup_device(const struct device *dev) {
     ret = iqs5xx_write_reg8(dev, IQS5XX_STATIONARY_THRESH, config->stationary_threshold);
     if (ret < 0) {
         LOG_ERR("Failed to set bottom stationary threshold: %d", ret);
+        return ret;
+    }
+
+    ret = iqs5xx_setup_resolution(dev);
+    if (ret < 0) {
         return ret;
     }
 
@@ -494,6 +555,7 @@ static int iqs5xx_init(const struct device *dev) {
         .flip_y = DT_INST_PROP(n, flip_y),                                                         \
         .bottom_beta = DT_INST_PROP_OR(n, bottom_beta, 5),                                         \
         .stationary_threshold = DT_INST_PROP_OR(n, stationary_threshold, 5),                       \
+        .resolution_multiplier = DT_INST_PROP(n, resolution_multiplier),                           \
         .active_report_rate = DT_INST_PROP(n, active_report_rate_ms),                               \
         .idle_touch_report_rate = DT_INST_PROP(n, idle_touch_report_rate_ms),                       \
         .idle_report_rate = DT_INST_PROP(n, idle_report_rate_ms),                                   \
