@@ -60,7 +60,21 @@ properties:
     type: int
     description: |
       How far a finger must move (in pixels) to not be considered stationary.
+      Pixels are resolution units, so with resolution-multiplier 2 the same
+      value covers half the distance on the pad: double it to keep the feel.
     default: 5
+
+  resolution-multiplier:
+    type: int
+    description: |
+      Multiplies the output resolution of both axes over the device's own
+      setting. The same finger movement is reported as proportionally more,
+      finer counts. Pair it with a zmk,input-processor-scaler that divides by
+      the same factor to keep the cursor speed: the scaler carries its
+      remainder over, so the extra precision survives as smoother 1px steps
+      instead of coarser jumps. Scroll speed is compensated in the driver.
+      1 leaves the resolution untouched.
+    default: 1
 
   report-touch-state:
     type: boolean

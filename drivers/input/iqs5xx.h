@@ -41,6 +41,11 @@
 #define IQS5XX_BOTTOM_BETA 0x0637
 #define IQS5XX_STATIONARY_THRESH 0x0672
 
+// Output resolution of each axis, 2 registers wide each. Relative motion is
+// reported in these units, so raising them makes every report finer grained.
+#define IQS5XX_X_RESOLUTION 0x066E
+#define IQS5XX_Y_RESOLUTION 0x0670
+
 #define IQS5XX_END_COMM_WINDOW 0xEEEE
 
 #define IQS5XX_SYSTEM_CONTROL_0 0x0431
@@ -167,6 +172,7 @@ struct iqs5xx_config {
     // Sensitivity. configuration.
     uint8_t bottom_beta;
     uint8_t stationary_threshold;
+    uint8_t resolution_multiplier;
 
     // Power mode configuration.
     uint16_t active_report_rate;
@@ -198,4 +204,8 @@ struct iqs5xx_data {
     // Scroll accumulators.
     int16_t scroll_x_acc;
     int16_t scroll_y_acc;
+    // Axis resolutions as the device came up, before resolution-multiplier
+    // was applied. Cached so a later setup without a reset does not compound.
+    uint16_t base_x_resolution;
+    uint16_t base_y_resolution;
 };
